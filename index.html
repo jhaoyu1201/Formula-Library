@@ -576,16 +576,20 @@
         </svg>
         新增標題類型
       </button>
+      <button class="add-type-btn" style="margin-top:7px;border-style:solid;font-size:12px;color:var(--text-3);" onclick="restoreData()">
+        復原初始範例資料
+      </button>
     </div>
   </aside>
 
   <!-- Main -->
-  <main class="main" id="main">
+  <div style="flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative;">
     <div class="no-select" id="no-select">
       <div class="no-select-icon">◈</div>
       <div class="no-select-text">選擇左側的標題類型開始編輯</div>
     </div>
-  </main>
+    <main class="main" id="main" style="display:none;"></main>
+  </div>
 </div>
 
 <!-- Toast -->
@@ -652,6 +656,25 @@ async function init() {
   if (types.length > 0) selectType(types[0].id);
 }
 
+async function restoreData() {
+  if (!confirm("確定要將「假裝A其實是B」的完整資料復原並寫入試算表嗎？")) return;
+  setSyncStatus("yellow", "復原中...");
+  try {
+    const res = await apiFetch("POST", { action: "add", data: SEED[0] });
+    const newItem = { ...SEED[0], id: res.id || Date.now().toString() };
+    types.unshift(newItem);
+    setSyncStatus("green", "已復原");
+    toast("資料已復原");
+    selectedId = newItem.id;
+    dirty = false;
+    renderList();
+    renderMain();
+  } catch(e) {
+    setSyncStatus("red", "復原失敗");
+    toast("復原失敗，請重試");
+  }
+}
+
 async function seedData() {
   for (const item of SEED) {
     await apiFetch("POST", { action: "add", data: item });
@@ -703,8 +726,15 @@ function selectType(id) {
 function renderMain() {
   const t = types.find(x => x.id === selectedId);
   const main = document.getElementById("main");
-  document.getElementById("no-select").style.display = "none";
-  if (!t) { main.innerHTML = ''; return; }
+  const noSelect = document.getElementById("no-select");
+  if (!t) {
+    main.style.display = "none";
+    noSelect.style.display = "flex";
+    main.innerHTML = '';
+    return;
+  }
+  noSelect.style.display = "none";
+  main.style.display = "flex";
 
   main.innerHTML = `
     <div class="main-header">
@@ -830,16 +860,14 @@ async function deleteType(id) {
   setSyncStatus("yellow", "刪除中...");
   try {
     await apiFetch("POST", { action: "delete", id });
-    types = types.filter(t => t.id !== id);
+    const json = await apiFetch("GET");
+    types = json.data || types.filter(t => t.id !== id);
     selectedId = types.length > 0 ? types[0].id : null;
     dirty = false;
     setSyncStatus("green", "已同步");
     toast("已刪除");
     renderList();
-    if (selectedId) renderMain(); else {
-      document.getElementById("main").innerHTML = '';
-      document.getElementById("no-select").style.display = "flex";
-    }
+    renderMain();
   } catch(e) {
     setSyncStatus("red", "刪除失敗");
     toast("刪除失敗");
@@ -866,11 +894,12 @@ async function confirmAdd() {
   btn.disabled = true;
   try {
     const res = await apiFetch("POST", { action: "add", data: { name, logic, examples: [] } });
-    const newItem = { id: res.id || Date.now().toString(), name, logic, examples: [] };
-    types.push(newItem);
     closeModal();
-    selectedId = newItem.id;
     dirty = false;
+    const json = await apiFetch("GET");
+    types = json.data || types;
+    const newItem = types.find(t => t.id == res.id) || types[types.length - 1];
+    selectedId = newItem ? newItem.id : null;
     renderList();
     renderMain();
     toast("已建立");
